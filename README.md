@@ -1,36 +1,27 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PureBeat — Ad-Free Personal Music App
 
-## Getting Started
+A 100% free, ad-free personal music web application built with **Next.js (App Router, TypeScript)** and **Tailwind CSS**, ready to deploy on **Vercel Hobby (Free) Tier** with zero paid services required.
 
-First, run the development server:
+## Why PureBeat?
+
+- **Zero Ads & Zero Subscriptions:** No audio ads, no popups, no paid plan needed.
+- **Strict List Order Playback:** Shuffle is **OFF by default**. Playlists and queues always play strictly in the exact order you arrange them (drag-and-drop or Up/Down arrows).
+- **Audio-Only Song Search & Playback:** Search full-length songs directly (plus Audius, Internet Archive, and Live Radio), and paste YouTube song/mix links or direct `.mp3` URLs without opening video popups by default.
+- **Volume Boost (100%–250%):** Built-in Web Audio gain + anti-clipping limiter for extra loudness on local files, Audius, and Archive tracks.
+- **Personal Offline Library:** Upload MP3, M4A, WAV, FLAC, or OGG files (or entire folders) stored persistently in your browser's `IndexedDB`, plus JSON backup/restore.
+- **Mobile & Desktop Ready:** Responsive Midnight Indigo UI built for mobile phones, tablets, and desktop browsers.
+
+## Run Locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy to Vercel (Free Hobby Plan)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Push this repository to GitHub (`https://github.com/Udayyy2003/PureBeat`).
+2. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
+3. Keep the default Next.js build settings (no environment variables required — optional `YOUTUBE_API_KEY` supported) and click **Deploy**.

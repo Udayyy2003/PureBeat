@@ -1,0 +1,160 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  Compass,
+  FolderHeart,
+  Home,
+  Menu,
+  Radio,
+} from "lucide-react";
+import type { AppView } from "@/types/music";
+import { MusicProvider, useMusic } from "@/context/MusicContext";
+import { Sidebar } from "@/components/Sidebar";
+import { PureBeatLogo } from "@/components/PureBeatLogo";
+import { PlayerBar } from "@/components/PlayerBar";
+import { QueueDrawer } from "@/components/QueueDrawer";
+import { YouTubeMiniPlayer } from "@/components/YouTubeMiniPlayer";
+import { HomeView } from "@/components/views/HomeView";
+import { DiscoverView } from "@/components/views/DiscoverView";
+import { RadioView } from "@/components/views/RadioView";
+import { LibraryView } from "@/components/views/LibraryView";
+import { PlaylistView } from "@/components/views/PlaylistView";
+
+function AppShellInner() {
+  const { toasts } = useMusic();
+  const [activeView, setActiveView] = useState<AppView>("home");
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+
+  const handleNavigate = (view: AppView, playlistId?: string) => {
+    setActiveView(view);
+    if (playlistId !== undefined) {
+      setActivePlaylistId(playlistId);
+    } else if (view !== "playlist") {
+      setActivePlaylistId(null);
+    }
+  };
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col bg-[#0b0d14] text-slate-100 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <Sidebar
+          activeView={activeView}
+          activePlaylistId={activePlaylistId}
+          onNavigate={handleNavigate}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+        />
+
+        <div className="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-[#131726]/65 to-[#0b0d14]">
+          {/* Mobile Top Bar */}
+          <header className="lg:hidden flex items-center justify-between px-4 py-3 border-b border-white/[0.07] bg-[#0b0d14]/90 backdrop-blur-md shrink-0">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                aria-label="Open menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="flex items-center gap-2">
+                <PureBeatLogo size="sm" />
+                <span className="font-bold text-sm text-white">PureBeat</span>
+              </div>
+            </div>
+          </header>
+
+          {/* Main View Canvas */}
+          <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+            <div className="max-w-4xl mx-auto">
+              {activeView === "home" && (
+                <HomeView onNavigate={handleNavigate} />
+              )}
+              {activeView === "discover" && (
+                <DiscoverView onNavigate={handleNavigate} />
+              )}
+              {activeView === "radio" && <RadioView />}
+              {activeView === "library" && <LibraryView />}
+              {activeView === "liked" && (
+                <PlaylistView mode="liked" onNavigate={handleNavigate} />
+              )}
+              {activeView === "playlist" && (
+                <PlaylistView
+                  mode="playlist"
+                  playlistId={activePlaylistId}
+                  onNavigate={handleNavigate}
+                />
+              )}
+            </div>
+          </main>
+
+          {/* Mobile Quick Tabs */}
+          <nav className="lg:hidden grid grid-cols-4 border-t border-white/[0.07] bg-[#0b0d14] px-1 py-1 shrink-0">
+            {[
+              { id: "home" as AppView, label: "Home", icon: Home },
+              { id: "discover" as AppView, label: "Search", icon: Compass },
+              { id: "radio" as AppView, label: "Radio", icon: Radio },
+              { id: "library" as AppView, label: "Library", icon: FolderHeart },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleNavigate(tab.id)}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-medium cursor-pointer ${
+                    active ? "text-indigo-400" : "text-slate-400"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 mb-0.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+
+      {/* Audio-only / optional YouTube player */}
+      <YouTubeMiniPlayer />
+
+      <PlayerBar
+        queueOpen={queueOpen}
+        onToggleQueue={() => setQueueOpen((o) => !o)}
+      />
+
+      <QueueDrawer open={queueOpen} onClose={() => setQueueOpen(false)} />
+
+      {toasts.length > 0 && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none max-w-[90vw]">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium shadow-xl border backdrop-blur-md max-w-xs truncate ${
+                toast.type === "error"
+                  ? "bg-rose-950/95 border-rose-500/40 text-rose-100"
+                  : toast.type === "success"
+                  ? "bg-indigo-600/95 border-indigo-400/40 text-white"
+                  : "bg-[#181c2b]/95 border-white/15 text-slate-100"
+              }`}
+            >
+              {toast.text}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MusicAppShell() {
+  return (
+    <MusicProvider>
+      <AppShellInner />
+    </MusicProvider>
+  );
+}

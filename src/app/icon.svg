@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="pbBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="50%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="pbBar" x1="0" y1="14" x2="0" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e0e7ff" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#pbBg)" />
+  <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" stroke="#ffffff" stroke-opacity="0.18" />
+  <!-- PureBeat dynamic pulse bars forming a stylized beat wave -->
+  <rect x="15" y="26" width="6" height="16" rx="3" fill="url(#pbBar)" />
+  <rect x="25" y="16" width="6" height="32" rx="3" fill="url(#pbBar)" />
+  <rect x="35" y="21" width="6" height="24" rx="3" fill="url(#pbBar)" />
+  <rect x="45" y="29" width="5" height="11" rx="2.5" fill="url(#pbBar)" fill-opacity="0.9" />
+</svg>
