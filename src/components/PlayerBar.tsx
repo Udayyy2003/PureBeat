@@ -8,7 +8,6 @@ import {
   ListOrdered,
   Loader2,
   Moon,
-  Music2,
   Pause,
   Play,
   Repeat,
@@ -96,9 +95,9 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
         </div>
       )}
 
-      {/* Mobile Spotify-style Single-Row Mini Player */}
-      <div className="md:hidden px-2.5 pb-1.5">
-        {currentTrack ? (
+      {/* Mobile Spotify-style Single-Row Mini Player (only shown when a song is loaded) */}
+      {currentTrack && (
+        <div className="md:hidden px-2.5 pb-1.5">
           <div className="rounded-2xl bg-[#161a2c]/95 backdrop-blur-xl border border-white/10 shadow-2xl overflow-hidden">
             {/* Thin Top Progress Indicator */}
             <div className="w-full h-[2px] bg-white/10">
@@ -176,15 +175,8 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
               </button>
             </div>
           </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-[#131726]/90 border border-white/[0.07] text-xs text-slate-400">
-            <span className="flex items-center gap-2 min-w-0 truncate">
-              <Music2 className="w-4 h-4 text-indigo-400 shrink-0" />
-              <span className="truncate">Tap any song to start playing</span>
-            </span>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Desktop Full Player Bar */}
       <div className="hidden md:block bg-[#0e111a]/95 backdrop-blur-xl border-t border-white/[0.08] px-6 py-3">
