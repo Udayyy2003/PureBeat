@@ -8,11 +8,6 @@ interface InvidiousVideoResult {
   author?: string;
   lengthSeconds?: number;
   liveNow?: boolean;
-  videoThumbnails?: Array<{
-    quality?: string;
-    url?: string;
-    width?: number;
-  }>;
 }
 
 interface YouTubeApiSearchItem {
@@ -41,7 +36,7 @@ async function getHealthyInvidiousHosts(): Promise<string[]> {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 2000);
   try {
     const res = await fetch(
       "https://api.invidious.io/instances.json?sort_by=health",
@@ -54,7 +49,7 @@ async function getHealthyInvidiousHosts(): Promise<string[]> {
       >;
       const healthy = list
         .filter((entry) => entry[1]?.api && entry[1]?.type === "https" && entry[1]?.uri)
-        .slice(0, 4)
+        .slice(0, 3)
         .map((entry) => entry[1].uri!.replace(/\/$/, ""));
 
       const merged = Array.from(new Set([...healthy, ...FALLBACK_INVIDIOUS_HOSTS]));
@@ -77,27 +72,43 @@ function parseIsoDuration(iso?: string): number {
   return hours * 3600 + mins * 60 + secs;
 }
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
 async function searchWithYouTubeDataApi(
   query: string,
-  apiKey: string,
+  auth: { accessToken?: string; apiKey?: string },
   limit: number
 ): Promise<Track[]> {
   const params = new URLSearchParams({
     part: "snippet",
     type: "video",
     videoEmbeddable: "true",
-    videoCategoryId: "10",
     maxResults: String(Math.min(limit, 25)),
     q: query,
-    key: apiKey,
   });
 
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (auth.accessToken) {
+    headers.Authorization = `Bearer ${auth.accessToken}`;
+  } else if (auth.apiKey) {
+    params.set("key", auth.apiKey);
+  } else {
+    return [];
+  }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(
       `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
-      { signal: controller.signal, cache: "no-store" }
+      { signal: controller.signal, headers, cache: "no-store" }
     );
     clearTimeout(timer);
     if (!res.ok) return [];
@@ -110,10 +121,18 @@ async function searchWithYouTubeDataApi(
 
     // Fetch exact durations
     const durMap = new Map<string, number>();
+    const detailsParams = new URLSearchParams({
+      part: "contentDetails",
+      id: ids.join(","),
+    });
+    if (!auth.accessToken && auth.apiKey) {
+      detailsParams.set("key", auth.apiKey);
+    }
     const detailsRes = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${ids.join(",")}&key=${apiKey}`,
-      { cache: "no-store" }
+      `https://www.googleapis.com/youtube/v3/videos?${detailsParams.toString()}`,
+      { headers, cache: "no-store" }
     ).catch(() => null);
+
     if (detailsRes?.ok) {
       const detailsData = (await detailsRes.json()) as {
         items?: Array<{ id?: string; contentDetails?: { duration?: string } }>;
@@ -131,20 +150,17 @@ async function searchWithYouTubeDataApi(
         return {
           id: `youtube:${videoId}`,
           externalId: videoId,
-          title: item.snippet?.title?.trim() || "Untitled Song",
-          artist: item.snippet?.channelTitle?.trim() || "YouTube",
+          title: decodeHtmlEntities(item.snippet?.title?.trim() || "Untitled Song"),
+          artist: decodeHtmlEntities(item.snippet?.channelTitle?.trim() || "YouTube"),
           album: "Music",
           duration: dur,
-          artworkUrl:
-            item.snippet?.thumbnails?.high?.url ||
-            item.snippet?.thumbnails?.medium?.url ||
-            getYouTubeThumbnail(videoId),
+          artworkUrl: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
           streamUrl: `https://www.youtube.com/watch?v=${videoId}`,
           source: "youtube" as const,
           addedAt: Date.now(),
         };
       })
-      .filter((t) => t.duration === 0 || (t.duration >= 60 && t.duration <= 1800));
+      .filter((t) => t.duration === 0 || (t.duration >= 45 && t.duration <= 3600));
   } catch {
     clearTimeout(timer);
     return [];
@@ -153,9 +169,9 @@ async function searchWithYouTubeDataApi(
 
 async function searchWithInvidious(query: string, limit: number): Promise<Track[]> {
   const hosts = await getHealthyInvidiousHosts();
-  for (const host of hosts.slice(0, 3)) {
+  for (const host of hosts.slice(0, 2)) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
       const url = `${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`;
       const res = await fetch(url, {
@@ -172,8 +188,7 @@ async function searchWithInvidious(query: string, limit: number): Promise<Track[
       for (const item of items) {
         if (!item.videoId || item.liveNow) continue;
         const dur = typeof item.lengthSeconds === "number" ? item.lengthSeconds : 0;
-        // Keep full-length songs (1 min to 30 mins), skip YouTube Shorts & multi-hour mixes
-        if (dur > 0 && (dur < 60 || dur > 1800)) continue;
+        if (dur > 0 && (dur < 45 || dur > 3600)) continue;
 
         tracks.push({
           id: `youtube:${item.videoId}`,
@@ -200,16 +215,36 @@ async function searchWithInvidious(query: string, limit: number): Promise<Track[
 
 export async function searchYouTubeSongs(
   query: string,
-  limit = 25
-): Promise<Track[]> {
+  limit = 25,
+  userAccessToken?: string | null
+): Promise<{ tracks: Track[]; usedAuthenticatedApi: boolean }> {
   const clean = query.trim();
-  if (!clean) return [];
+  if (!clean) return { tracks: [], usedAuthenticatedApi: false };
 
-  const apiKey = process.env.YOUTUBE_API_KEY?.trim();
-  if (apiKey) {
-    const official = await searchWithYouTubeDataApi(clean, apiKey, limit);
-    if (official.length > 0) return official;
+  // 1. User's authenticated Google / YouTube account (primary when logged in)
+  if (userAccessToken) {
+    const userResults = await searchWithYouTubeDataApi(
+      clean,
+      { accessToken: userAccessToken },
+      limit
+    );
+    if (userResults.length > 0) {
+      return { tracks: userResults, usedAuthenticatedApi: true };
+    }
   }
 
-  return searchWithInvidious(clean, limit);
+  // 2. Server API key fallback (if configured)
+  const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+  if (apiKey) {
+    const keyResults = await searchWithYouTubeDataApi(clean, { apiKey }, limit);
+    if (keyResults.length > 0) {
+      return { tracks: keyResults, usedAuthenticatedApi: false };
+    }
+  }
+
+  // 3. Public Invidious fallback when unauthenticated
+  const publicResults = await searchWithInvidious(clean, limit);
+  return { tracks: publicResults, usedAuthenticatedApi: false };
 }
+
+export { getYouTubeThumbnail };

@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import {
   AlertCircle,
+  Captions,
   Heart,
   ListOrdered,
   Loader2,
   Moon,
+  Music2,
   Pause,
   Play,
   Repeat,
@@ -61,7 +63,10 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
     cycleRepeatMode,
     setPlaybackRate,
     isLiked,
-    toggleLike,
+    openSaveToFolderModal,
+    captionsOpen,
+    toggleCaptions,
+    openNowPlaying,
   } = useMusic();
 
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
@@ -74,9 +79,9 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
   const boostPercent = Math.round(volumeBoost * 100);
 
   return (
-    <footer className="shrink-0 bg-[#0e111a]/95 backdrop-blur-xl border-t border-white/[0.08] px-3 sm:px-6 py-2 sm:py-3 z-30">
+    <footer className="shrink-0 z-30">
       {audioError && (
-        <div className="mb-2.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-200 text-xs">
+        <div className="mx-2.5 md:mx-6 mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs">
           <span className="flex items-center gap-2 min-w-0 truncate">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
             <span className="truncate">{audioError}</span>
@@ -91,33 +96,132 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4">
+      {/* Mobile Spotify-style Single-Row Mini Player */}
+      <div className="md:hidden px-2.5 pb-1.5">
+        {currentTrack ? (
+          <div className="rounded-2xl bg-[#161a2c]/95 backdrop-blur-xl border border-white/10 shadow-2xl overflow-hidden">
+            {/* Thin Top Progress Indicator */}
+            <div className="w-full h-[2px] bg-white/10">
+              <div
+                className="h-full bg-indigo-400 transition-[width] duration-200"
+                style={{
+                  width: currentTrack.isLive ? "100%" : `${progressPercent}%`,
+                }}
+              />
+            </div>
+            <div className="flex items-center gap-2.5 px-2.5 py-2">
+              <button
+                type="button"
+                onClick={openNowPlaying}
+                title="Expand Now Playing"
+                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+              >
+                <CoverArt
+                  id={currentTrack.id}
+                  artworkUrl={currentTrack.artworkUrl}
+                  title={currentTrack.title}
+                  source={currentTrack.source}
+                  size="sm"
+                  isActive
+                  isPlaying={isPlaying}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-white truncate">
+                    {currentTrack.title.replace(/_/g, " ")}
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {currentTrack.artist}
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSaveToFolderModal(currentTrack)}
+                title={liked ? "Saved (Manage Folders)" : "Save to Folder"}
+                className={`p-1.5 rounded-full cursor-pointer shrink-0 ${
+                  liked
+                    ? "text-indigo-400"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 ${liked ? "fill-indigo-400" : ""}`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-md active:scale-95 transition-transform cursor-pointer shrink-0"
+              >
+                {isBuffering ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={nextTrack}
+                disabled={queue.length <= 1}
+                aria-label="Next track"
+                className="p-1.5 text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer shrink-0"
+              >
+                <SkipForward className="w-4 h-4 fill-current" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-[#131726]/90 border border-white/[0.07] text-xs text-slate-400">
+            <span className="flex items-center gap-2 min-w-0 truncate">
+              <Music2 className="w-4 h-4 text-indigo-400 shrink-0" />
+              <span className="truncate">Tap any song to start playing</span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Full Player Bar */}
+      <div className="hidden md:block bg-[#0e111a]/95 backdrop-blur-xl border-t border-white/[0.08] px-6 py-3">
+      <div className="flex items-center justify-between gap-4">
         {/* Left: Track Info */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 md:w-[27%]">
           {currentTrack ? (
             <>
-              <CoverArt
-                id={currentTrack.id}
-                artworkUrl={currentTrack.artworkUrl}
-                title={currentTrack.title}
-                source={currentTrack.source}
-                size="sm"
-                className="sm:w-12 sm:h-12 sm:rounded-lg"
-                isActive
-                isPlaying={isPlaying}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white truncate">
-                  {currentTrack.title.replace(/_/g, " ")}
-                </p>
-                <p className="text-xs text-slate-400 truncate mt-0.5">
-                  {currentTrack.artist}
-                </p>
-              </div>
               <button
                 type="button"
-                onClick={() => toggleLike(currentTrack)}
-                title={liked ? "Unlike" : "Save to Liked Songs"}
+                onClick={openNowPlaying}
+                title="Expand Now Playing"
+                className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left rounded-xl p-1 -m-1 hover:bg-white/[0.06] transition-colors cursor-pointer group"
+              >
+                <CoverArt
+                  id={currentTrack.id}
+                  artworkUrl={currentTrack.artworkUrl}
+                  title={currentTrack.title}
+                  source={currentTrack.source}
+                  size="sm"
+                  className="sm:w-12 sm:h-12 sm:rounded-lg"
+                  isActive
+                  isPlaying={isPlaying}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white truncate group-hover:text-indigo-200 transition-colors">
+                    {currentTrack.title.replace(/_/g, " ")}
+                  </p>
+                  <p className="text-xs text-slate-400 truncate mt-0.5">
+                    {currentTrack.artist}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => openSaveToFolderModal(currentTrack)}
+                title={liked ? "Saved (Manage Folders)" : "Save to Folder"}
                 className={`p-1.5 rounded-lg cursor-pointer shrink-0 transition-colors ${
                   liked
                     ? "text-indigo-400"
@@ -286,6 +390,22 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
               <span className="hidden xl:inline">Video</span>
             </button>
           )}
+
+          {/* Captions / Lyrics */}
+          <button
+            type="button"
+            disabled={!currentTrack}
+            onClick={toggleCaptions}
+            title={captionsOpen ? "Hide Captions / Lyrics" : "Show Captions / Lyrics"}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors disabled:opacity-30 ${
+              captionsOpen
+                ? "bg-indigo-500/25 text-indigo-200 border border-indigo-400/30"
+                : "text-slate-400 hover:text-white hover:bg-white/[0.06]"
+            }`}
+          >
+            <Captions className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Lyrics</span>
+          </button>
 
           {/* Speed */}
           <button
@@ -485,6 +605,7 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </footer>
   );

@@ -42,3 +42,14 @@ export type AppView =
   | "library"
   | "liked"
   | "playlist";
+
+export interface PureBeatUser {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  picture?: string;
+  hasPassword?: boolean;
+  googleConnected?: boolean;
+  customPhoto?: boolean;
+}

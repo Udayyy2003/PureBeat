@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FolderUp, Play, Search, X } from "lucide-react";
+import { FolderUp, LogIn, Play, Search, X } from "lucide-react";
 import type { AppView, Track } from "@/types/music";
 import { useMusic } from "@/context/MusicContext";
 import { TrackRow } from "@/components/TrackRow";
@@ -11,17 +11,20 @@ interface DiscoverViewProps {
 }
 
 export function DiscoverView({ onNavigate }: DiscoverViewProps) {
-  const { playTrackList } = useMusic();
+  const { playTrackList, authenticated, openAuthModal } = useMusic();
   const [query, setQuery] = useState("");
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [requiresAuth, setRequiresAuth] = useState(false);
   const [heading, setHeading] = useState("Trending");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const loadTrending = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setRequiresAuth(false);
     try {
       const res = await fetch("/api/music/trending?limit=30");
       const data = await res.json();
@@ -49,11 +52,13 @@ export function DiscoverView({ onNavigate }: DiscoverViewProps) {
       setError(null);
       try {
         const res = await fetch(
-          `/api/music/search?q=${encodeURIComponent(trimmed)}`
+          `/api/music/search?q=${encodeURIComponent(trimmed)}`,
+          { cache: "no-store" }
         );
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Search failed");
         setTracks(Array.isArray(data.tracks) ? data.tracks : []);
+        setRequiresAuth(Boolean(data.requiresAuth));
         setHeading(`Top results for "${trimmed}"`);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Search failed");
@@ -106,39 +111,65 @@ export function DiscoverView({ onNavigate }: DiscoverViewProps) {
   return (
     <div className="space-y-5 pb-8">
       {/* Clean Spotify-like Search Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h2 className="text-2xl font-bold text-white">Search</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-2xl font-bold text-white">Search</h2>
+          {!authenticated && (
+            <button
+              type="button"
+              onClick={openAuthModal}
+              className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-medium cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Connect Google
+            </button>
+          )}
+        </div>
 
         <form
           onSubmit={(e) => {
             e.preventDefault();
             if (debounceRef.current) clearTimeout(debounceRef.current);
+            inputRef.current?.blur();
             void runSearch(query);
           }}
-          className="relative w-full sm:w-96"
+          className="relative flex items-center gap-2 w-full sm:w-96"
         >
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder="What do you want to listen to?"
-            className="w-full bg-[#151826] border border-white/10 rounded-full pl-10 pr-9 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                if (debounceRef.current) clearTimeout(debounceRef.current);
-                setQuery("");
-                void loadTrending();
-              }}
-              aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => handleQueryChange(e.target.value)}
+              placeholder="What do you want to listen to?"
+              className="w-full bg-[#151826] border border-white/10 rounded-full pl-10 pr-9 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (debounceRef.current) clearTimeout(debounceRef.current);
+                  setQuery("");
+                  void loadTrending();
+                }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            className="sm:hidden px-4 py-2.5 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs cursor-pointer shrink-0"
+          >
+            Go
+          </button>
         </form>
       </div>
 
@@ -165,6 +196,24 @@ export function DiscoverView({ onNavigate }: DiscoverViewProps) {
         )}
       </div>
 
+      {/* Prompt if search needs Google sign-in */}
+      {requiresAuth && !authenticated && !loading && (
+        <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-indigo-100">
+            Sign in with your Google account to search full YouTube songs
+            directly in the background.
+          </div>
+          <button
+            type="button"
+            onClick={openAuthModal}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs cursor-pointer shrink-0"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            Sign in with Google
+          </button>
+        </div>
+      )}
+
       {/* Track List */}
       {loading ? (
         <div className="space-y-2">
@@ -187,20 +236,32 @@ export function DiscoverView({ onNavigate }: DiscoverViewProps) {
           </button>
         </div>
       ) : tracks.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-[#111420] border border-white/[0.07] text-center space-y-3">
+        <div className="p-8 sm:p-10 rounded-2xl bg-[#111420] border border-white/[0.07] text-center space-y-3">
           <p className="text-sm text-slate-300">
             No results found for &ldquo;{query}&rdquo;.
           </p>
-          {onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate("library")}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs cursor-pointer"
-            >
-              <FolderUp className="w-4 h-4" />
-              Add Song in My Music
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {!authenticated && (
+              <button
+                type="button"
+                onClick={openAuthModal}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                Sign in with Google
+              </button>
+            )}
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("library")}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.13] text-white font-semibold text-xs cursor-pointer"
+              >
+                <FolderUp className="w-4 h-4" />
+                Add Song in My Music
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-0.5 bg-[#111420] border border-white/[0.06] rounded-2xl p-2">

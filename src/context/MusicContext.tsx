@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { Playlist, RepeatMode, Track } from "@/types/music";
+import type { Playlist, PureBeatUser, RepeatMode, Track } from "@/types/music";
 import {
   deleteLocalAudioBlob,
   getLocalAudioBlob,
@@ -166,10 +166,20 @@ interface MusicContextValue {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
 
-  // Library & Playlist Actions
+  // Library & Folder Actions
   registerTracks: (tracks: Track[]) => void;
   toggleLike: (track: Track) => void;
+  removeFromLikedOnly: (trackId: string) => void;
   isLiked: (trackId: string) => boolean;
+  saveFolderModalTrack: Track | null;
+  openSaveToFolderModal: (track: Track) => void;
+  closeSaveToFolderModal: () => void;
+  saveTrackToFolder: (track: Track, playlistId: string) => void;
+  moveTrackBetweenFolders: (
+    fromPlaylistId: string,
+    fromIndex: number,
+    toPlaylistId: string
+  ) => void;
   createPlaylist: (name: string, description?: string) => Playlist;
   renamePlaylist: (playlistId: string, name: string, description?: string) => void;
   deletePlaylist: (playlistId: string) => void;
@@ -196,6 +206,31 @@ interface MusicContextValue {
   removeFromLibrary: (trackId: string) => Promise<void>;
   exportBackup: () => string;
   importBackup: (rawJson: string) => { ok: boolean; message: string };
+
+  // PureBeat Account / Google Session
+  authLoaded: boolean;
+  authConfigured: boolean;
+  authenticated: boolean;
+  authUser: PureBeatUser | null;
+  authRedirectUri: string;
+  authModalOpen: boolean;
+  openAuthModal: () => void;
+  closeAuthModal: () => void;
+  profileModalOpen: boolean;
+  openProfileModal: () => void;
+  closeProfileModal: () => void;
+  updateAuthUser: (user: PureBeatUser) => void;
+  logoutGoogle: () => Promise<void>;
+  refreshSession: () => Promise<void>;
+
+  // Captions / Lyrics & Now Playing
+  captionsOpen: boolean;
+  openCaptions: () => void;
+  toggleCaptions: () => void;
+  closeCaptions: () => void;
+  nowPlayingOpen: boolean;
+  openNowPlaying: () => void;
+  closeNowPlaying: () => void;
 
   // Toast feedback
   toasts: ToastMessage[];
@@ -336,6 +371,21 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authUser, setAuthUser] = useState<PureBeatUser | null>(null);
+  const [authRedirectUri, setAuthRedirectUri] = useState("");
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [saveFolderModalTrack, setSaveFolderModalTrack] = useState<Track | null>(
+    null
+  );
+  const [captionsOpen, setCaptionsOpen] = useState(false);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const syncedUserIdRef = useRef<string | null>(null);
+  const skipNextCloudSaveRef = useRef(false);
+
   const corsAudioRef = useRef<HTMLAudioElement | null>(null);
   const plainAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeAudioModeRef = useRef<"cors" | "plain">("plain");
@@ -431,7 +481,164 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
-  // Persist to localStorage whenever library/preferences change
+  const refreshSession = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/session", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        configured?: boolean;
+        authenticated?: boolean;
+        user?: PureBeatUser | null;
+        redirectUri?: string;
+      };
+      setAuthConfigured(Boolean(data.configured));
+      setAuthenticated(Boolean(data.authenticated));
+      setAuthUser(data.user ?? null);
+      if (data.redirectUri) setAuthRedirectUri(data.redirectUri);
+    } catch {
+      // Ignore network errors
+    } finally {
+      setAuthLoaded(true);
+    }
+  }, []);
+
+  // Load Google auth status + handle OAuth redirect feedback
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            configured?: boolean;
+            authenticated?: boolean;
+            user?: PureBeatUser | null;
+            redirectUri?: string;
+          } | null
+        ) => {
+          if (cancelled || !data) return;
+          setAuthConfigured(Boolean(data.configured));
+          setAuthenticated(Boolean(data.authenticated));
+          setAuthUser(data.user ?? null);
+          if (data.redirectUri) setAuthRedirectUri(data.redirectUri);
+        }
+      )
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAuthLoaded(true);
+      });
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const authParam = params.get("auth");
+      if (authParam) {
+        const reason = params.get("reason");
+        window.history.replaceState({}, "", window.location.pathname);
+        window.requestAnimationFrame(() => {
+          if (authParam === "success") {
+            pushToast("Signed in with Google", "success");
+          } else if (authParam === "not_configured") {
+            setAuthModalOpen(true);
+          } else if (authParam === "error") {
+            pushToast(
+              reason === "access_denied"
+                ? "Google sign-in cancelled"
+                : "Google sign-in failed",
+              "error"
+            );
+          }
+        });
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast]);
+
+  const openAuthModal = useCallback(() => setAuthModalOpen(true), []);
+  const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
+  const openProfileModal = useCallback(() => setProfileModalOpen(true), []);
+  const closeProfileModal = useCallback(() => setProfileModalOpen(false), []);
+  const updateAuthUser = useCallback((user: PureBeatUser) => {
+    setAuthUser(user);
+    setAuthenticated(true);
+  }, []);
+
+  const openCaptions = useCallback(() => setCaptionsOpen(true), []);
+  const toggleCaptions = useCallback(() => setCaptionsOpen((o) => !o), []);
+  const closeCaptions = useCallback(() => setCaptionsOpen(false), []);
+  const openNowPlaying = useCallback(() => setNowPlayingOpen(true), []);
+  const closeNowPlaying = useCallback(() => setNowPlayingOpen(false), []);
+
+  const logoutGoogle = useCallback(async () => {
+    await fetch("/api/auth/session", { method: "POST" }).catch(() => {});
+    syncedUserIdRef.current = null;
+    setAuthenticated(false);
+    setAuthUser(null);
+    setProfileModalOpen(false);
+    pushToast("Signed out");
+  }, [pushToast]);
+
+  // Load user's cloud DB library when logged in
+  useEffect(() => {
+    if (!hydrated || !authenticated || !authUser?.id) return;
+    if (syncedUserIdRef.current === authUser.id) return;
+
+    let cancelled = false;
+    const uid = authUser.id;
+
+    fetch("/api/user/library", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          resData: {
+            library?: {
+              tracksById?: Record<string, Track>;
+              playlists?: Playlist[];
+              likedIds?: string[];
+              recentIds?: string[];
+            } | null;
+          } | null
+        ) => {
+          if (cancelled) return;
+          syncedUserIdRef.current = uid;
+          const lib = resData?.library;
+          if (!lib) return;
+
+          const hasCloudData =
+            (lib.playlists && lib.playlists.length > 0) ||
+            (lib.likedIds && lib.likedIds.length > 0) ||
+            (lib.tracksById && Object.keys(lib.tracksById).length > 0);
+
+          if (!hasCloudData) return;
+
+          skipNextCloudSaveRef.current = true;
+          setTracksById((prev) => ({
+            ...prev,
+            ...(lib.tracksById ?? {}),
+          }));
+          if (Array.isArray(lib.playlists) && lib.playlists.length > 0) {
+            setPlaylists(lib.playlists);
+          }
+          if (Array.isArray(lib.likedIds)) {
+            setLikedIds(lib.likedIds);
+          }
+          if (Array.isArray(lib.recentIds)) {
+            setRecentIds(lib.recentIds);
+          }
+        }
+      )
+      .catch(() => {
+        syncedUserIdRef.current = uid;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, authenticated, authUser?.id]);
+
+  // Persist to localStorage & DB whenever library/preferences change
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -453,8 +660,40 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage quota errors cleanly
     }
+
+    if (!authenticated || !authUser?.id || syncedUserIdRef.current !== authUser.id) {
+      return;
+    }
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    const syncableTracks: Record<string, Track> = {};
+    for (const [id, t] of Object.entries(tracksById)) {
+      if (t.source !== "local") {
+        syncableTracks[id] = t;
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      fetch("/api/user/library", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tracksById: syncableTracks,
+          playlists,
+          likedIds,
+          recentIds,
+        }),
+      }).catch(() => {});
+    }, 800);
+
+    return () => window.clearTimeout(timer);
   }, [
     hydrated,
+    authenticated,
+    authUser?.id,
     tracksById,
     playlists,
     likedIds,
@@ -1468,9 +1707,94 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     [likedIds, pushToast, registerTracks]
   );
 
+  const removeFromLikedOnly = useCallback(
+    (trackId: string) => {
+      setLikedIds((prev) => prev.filter((id) => id !== trackId));
+      pushToast("Removed from Liked Songs");
+    },
+    [pushToast]
+  );
+
+  const openSaveToFolderModal = useCallback(
+    (track: Track) => {
+      registerTracks([track]);
+      setSaveFolderModalTrack(track);
+    },
+    [registerTracks]
+  );
+  const closeSaveToFolderModal = useCallback(
+    () => setSaveFolderModalTrack(null),
+    []
+  );
+
+  const saveTrackToFolder = useCallback(
+    (track: Track, playlistId: string) => {
+      registerTracks([track]);
+      const targetName =
+        playlists.find((p) => p.id === playlistId)?.name || "Folder";
+      setLikedIds((prev) =>
+        prev.includes(track.id) ? prev : [track.id, ...prev]
+      );
+      setPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== playlistId) return pl;
+          if (pl.trackIds.includes(track.id)) return pl;
+          return {
+            ...pl,
+            trackIds: [...pl.trackIds, track.id],
+            updatedAt: Date.now(),
+          };
+        })
+      );
+      pushToast(`Saved to ${targetName}`, "success");
+    },
+    [playlists, pushToast, registerTracks]
+  );
+
+  const moveTrackBetweenFolders = useCallback(
+    (fromPlaylistId: string, fromIndex: number, toPlaylistId: string) => {
+      if (fromPlaylistId === toPlaylistId) return;
+      const knownToName = playlists.find((p) => p.id === toPlaylistId)?.name;
+
+      setPlaylists((prev) => {
+        const fromPl = prev.find((p) => p.id === fromPlaylistId);
+        const toPl = prev.find((p) => p.id === toPlaylistId);
+        if (!fromPl || !toPl) return prev;
+        const trackId = fromPl.trackIds[fromIndex];
+        if (!trackId) return prev;
+
+        return prev.map((pl) => {
+          if (pl.id === fromPlaylistId) {
+            return {
+              ...pl,
+              trackIds: pl.trackIds.filter((_, i) => i !== fromIndex),
+              updatedAt: Date.now(),
+            };
+          }
+          if (pl.id === toPlaylistId) {
+            if (pl.trackIds.includes(trackId)) return pl;
+            return {
+              ...pl,
+              trackIds: [...pl.trackIds, trackId],
+              updatedAt: Date.now(),
+            };
+          }
+          return pl;
+        });
+      });
+
+      if (knownToName) {
+        pushToast(`Moved to ${knownToName}`, "success");
+      } else {
+        pushToast("Moved to folder", "success");
+      }
+    },
+    [playlists, pushToast]
+  );
+
   const createPlaylist = useCallback(
     (name: string, description = ""): Playlist => {
-      const trimmed = name.trim() || "Untitled Playlist";
+      const trimmed = name.trim() || "New Folder";
       const accent = PLAYLIST_ACCENTS[playlists.length % PLAYLIST_ACCENTS.length];
       const pl: Playlist = {
         id: `pl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1482,7 +1806,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         accentColor: accent,
       };
       setPlaylists((prev) => [...prev, pl]);
-      pushToast(`Created playlist "${trimmed}"`, "success");
+      pushToast(`Created folder "${trimmed}"`, "success");
       return pl;
     },
     [playlists.length, pushToast]
@@ -1504,7 +1828,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
             : pl
         )
       );
-      pushToast(`Updated "${trimmed}"`, "success");
+      pushToast(`Renamed to "${trimmed}"`, "success");
     },
     [pushToast]
   );
@@ -1512,7 +1836,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const deletePlaylist = useCallback(
     (playlistId: string) => {
       setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
-      pushToast("Playlist deleted");
+      pushToast("Folder deleted");
     },
     [pushToast]
   );
@@ -1520,11 +1844,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const addTrackToPlaylist = useCallback(
     (playlistId: string, track: Track) => {
       registerTracks([track]);
-      let plName = "playlist";
+      const plName =
+        playlists.find((p) => p.id === playlistId)?.name || "Folder";
       setPlaylists((prev) =>
         prev.map((pl) => {
           if (pl.id !== playlistId) return pl;
-          plName = pl.name;
           if (pl.trackIds.includes(track.id)) {
             return pl;
           }
@@ -1535,9 +1859,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           };
         })
       );
-      pushToast(`Added "${track.title}" to ${plName}`, "success");
+      pushToast(`Added to ${plName}`, "success");
     },
-    [pushToast, registerTracks]
+    [playlists, pushToast, registerTracks]
   );
 
   const removeTrackFromPlaylist = useCallback(
@@ -1870,7 +2194,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     clearQueue,
     registerTracks,
     toggleLike,
+    removeFromLikedOnly,
     isLiked,
+    saveFolderModalTrack,
+    openSaveToFolderModal,
+    closeSaveToFolderModal,
+    saveTrackToFolder,
+    moveTrackBetweenFolders,
     createPlaylist,
     renamePlaylist,
     deletePlaylist,
@@ -1883,6 +2213,27 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     removeFromLibrary,
     exportBackup,
     importBackup,
+    authLoaded,
+    authConfigured,
+    authenticated,
+    authUser,
+    authRedirectUri,
+    authModalOpen,
+    openAuthModal,
+    closeAuthModal,
+    profileModalOpen,
+    openProfileModal,
+    closeProfileModal,
+    updateAuthUser,
+    logoutGoogle,
+    refreshSession,
+    captionsOpen,
+    openCaptions,
+    toggleCaptions,
+    closeCaptions,
+    nowPlayingOpen,
+    openNowPlaying,
+    closeNowPlaying,
     toasts,
     pushToast,
   };

@@ -3,9 +3,11 @@
 import React, { useState } from "react";
 import {
   Compass,
+  Folder,
   FolderHeart,
   Heart,
   Home,
+  LogIn,
   Plus,
   Radio,
   X,
@@ -13,6 +15,7 @@ import {
 import type { AppView } from "@/types/music";
 import { useMusic } from "@/context/MusicContext";
 import { PureBeatLogo } from "@/components/PureBeatLogo";
+import { generateUsernameAvatar } from "@/lib/avatar";
 
 interface SidebarProps {
   activeView: AppView;
@@ -29,8 +32,17 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const { playlists, createPlaylist, likedTracks, localTracks, urlTracks } =
-    useMusic();
+  const {
+    playlists,
+    createPlaylist,
+    likedTracks,
+    localTracks,
+    urlTracks,
+    authenticated,
+    authUser,
+    openAuthModal,
+    openProfileModal,
+  } = useMusic();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
 
@@ -127,15 +139,15 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Playlists Header */}
+      {/* Folders Header */}
       <div className="mt-7 px-5 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Playlists
+          Folders
         </span>
         <button
           type="button"
           onClick={() => setCreating((c) => !c)}
-          title="New playlist"
+          title="New folder"
           className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -149,7 +161,7 @@ export function Sidebar({
             autoFocus
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="Playlist name..."
+            placeholder="Folder name..."
             className="flex-1 min-w-0 bg-[#131622] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
           />
           <button
@@ -162,7 +174,7 @@ export function Sidebar({
       )}
 
       {/* Playlists List */}
-      <div className="mt-2 px-3 flex-1 overflow-y-auto space-y-0.5 pb-6">
+      <div className="mt-2 px-3 flex-1 overflow-y-auto space-y-0.5 pb-4">
         {playlists.map((pl) => {
           const active =
             activeView === "playlist" && activePlaylistId === pl.id;
@@ -180,13 +192,72 @@ export function Sidebar({
                   : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
               }`}
             >
-              <span className="truncate">{pl.name}</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <Folder
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active ? "text-indigo-400" : "text-slate-500"
+                  }`}
+                />
+                <span className="truncate">{pl.name}</span>
+              </span>
               <span className="text-xs font-mono text-slate-500 tabular-nums ml-2">
                 {pl.trackIds.length}
               </span>
             </button>
           );
         })}
+      </div>
+
+      {/* Account Pill */}
+      <div className="p-3 border-t border-white/[0.07]">
+        <button
+          type="button"
+          onClick={() => {
+            if (authenticated && authUser) {
+              openProfileModal();
+            } else {
+              openAuthModal();
+            }
+            onCloseMobile();
+          }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-left transition-colors cursor-pointer"
+        >
+          {authenticated && authUser ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={
+                  authUser.picture ||
+                  generateUsernameAvatar(authUser.username, authUser.name)
+                }
+                alt={authUser.name}
+                className="w-8 h-8 rounded-full object-cover shrink-0 bg-indigo-500/20"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-white truncate">
+                  {authUser.name}
+                </p>
+                <p className="text-[10px] text-indigo-300 truncate">
+                  @{authUser.username} · Edit profile
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="w-7 h-7 rounded-full bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0">
+                <LogIn className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-white truncate">
+                  Log in to PureBeat
+                </p>
+                <p className="text-[10px] text-slate-400 truncate">
+                  Account &amp; song search
+                </p>
+              </div>
+            </>
+          )}
+        </button>
       </div>
     </div>
   );

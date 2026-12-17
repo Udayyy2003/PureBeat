@@ -20,7 +20,7 @@ export function YouTubeMiniPlayer() {
       aria-hidden={!showYouTubeVideo}
       className={
         showYouTubeVideo
-          ? "fixed bottom-44 md:bottom-24 right-3 sm:right-4 z-20 w-56 sm:w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl overflow-hidden bg-[#131622] border border-white/10 shadow-2xl"
+          ? "fixed bottom-36 md:bottom-24 right-3 sm:right-4 z-20 w-56 sm:w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl overflow-hidden bg-[#131622] border border-white/10 shadow-2xl"
           : "fixed bottom-0 right-0 w-48 h-28 opacity-0 pointer-events-none -z-10"
       }
     >

@@ -52,21 +52,21 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   }, []);
 
   return (
-    <div className="space-y-8 pb-8">
+    <div className="space-y-6 sm:space-y-8 pb-6 sm:pb-8">
       {/* Clean Minimal Hero */}
-      <section className="rounded-3xl bg-gradient-to-br from-[#191d32] via-[#131622] to-[#0e1019] border border-white/[0.08] p-6 sm:p-8">
-        <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+      <section className="rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#191d32] via-[#131622] to-[#0e1019] border border-white/[0.08] p-4 sm:p-8">
+        <h2 className="text-xl sm:text-3xl font-bold text-white tracking-tight">
           Listen in your exact order.
         </h2>
-        <p className="text-sm text-slate-400 mt-2 max-w-xl leading-relaxed">
+        <p className="text-xs sm:text-sm text-slate-400 mt-1.5 sm:mt-2 max-w-xl leading-relaxed">
           Ad-free personal music player for your uploaded tracks, YouTube links,
           free full streams, and live radio.
         </p>
-        <div className="flex flex-wrap items-center gap-2.5 mt-5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-4 sm:mt-5">
           <button
             type="button"
             onClick={() => onNavigate("library")}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
           >
             <FolderUp className="w-4 h-4" />
             Add Music
@@ -74,7 +74,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           <button
             type="button"
             onClick={() => onNavigate("discover")}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 font-medium text-sm transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 font-medium text-xs sm:text-sm transition-colors cursor-pointer"
           >
             <Compass className="w-4 h-4 text-indigo-400" />
             Discover
@@ -82,7 +82,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           <button
             type="button"
             onClick={() => onNavigate("radio")}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 font-medium text-sm transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 font-medium text-xs sm:text-sm transition-colors cursor-pointer"
           >
             <Radio className="w-4 h-4 text-rose-400" />
             Radio
@@ -97,13 +97,13 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           <button
             type="button"
             onClick={() => {
-              const pl = createPlaylist(`Playlist ${playlists.length + 1}`);
+              const pl = createPlaylist(`Folder ${playlists.length + 1}`);
               onNavigate("playlist", pl.id);
             }}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            New Playlist
+            New Folder
           </button>
         </div>
 

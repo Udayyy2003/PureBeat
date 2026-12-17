@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Folder,
+  FolderInput,
   GripVertical,
   Heart,
   ListPlus,
@@ -24,6 +26,7 @@ interface TrackRowProps {
   track: Track;
   index: number;
   totalCount?: number;
+  currentPlaylistId?: string;
   onPlay: () => void;
   reorderable?: boolean;
   onMoveUp?: () => void;
@@ -43,6 +46,7 @@ export function TrackRow({
   track,
   index,
   totalCount = 0,
+  currentPlaylistId,
   onPlay,
   reorderable = false,
   onMoveUp,
@@ -57,9 +61,10 @@ export function TrackRow({
     isPlaying,
     togglePlay,
     isLiked,
-    toggleLike,
+    openSaveToFolderModal,
     playlists,
     addTrackToPlaylist,
+    moveTrackBetweenFolders,
     playNextInQueue,
     addToQueue,
     createPlaylist,
@@ -223,8 +228,8 @@ export function TrackRow({
         {/* Like Button */}
         <button
           type="button"
-          onClick={() => toggleLike(track)}
-          title={liked ? "Remove from Liked Songs" : "Save to Liked Songs"}
+          onClick={() => openSaveToFolderModal(track)}
+          title={liked ? "Saved (Manage Folders)" : "Save to Folder"}
           className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
             liked
               ? "text-indigo-400 hover:text-indigo-300"
@@ -287,26 +292,49 @@ export function TrackRow({
                 </button>
 
                 <div className="my-1 border-t border-white/10" />
-                <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Add to Playlist
+                <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  {currentPlaylistId ? (
+                    <>
+                      <FolderInput className="w-3 h-3" />
+                      Move to Folder
+                    </>
+                  ) : (
+                    <>
+                      <Folder className="w-3 h-3" />
+                      Save to Folder
+                    </>
+                  )}
                 </p>
                 <div className="max-h-36 overflow-y-auto space-y-0.5">
-                  {playlists.map((pl) => (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      onClick={() => {
-                        addTrackToPlaylist(pl.id, track);
-                        setMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-slate-200 hover:bg-white/[0.07] text-left cursor-pointer"
-                    >
-                      <span className="truncate">{pl.name}</span>
-                      <span className="text-xs font-mono text-slate-500 ml-2">
-                        {pl.trackIds.length}
-                      </span>
-                    </button>
-                  ))}
+                  {playlists
+                    .filter((pl) => pl.id !== currentPlaylistId)
+                    .map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => {
+                          if (currentPlaylistId) {
+                            moveTrackBetweenFolders(
+                              currentPlaylistId,
+                              index,
+                              pl.id
+                            );
+                          } else {
+                            addTrackToPlaylist(pl.id, track);
+                          }
+                          setMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-slate-200 hover:bg-white/[0.07] text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Folder className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{pl.name}</span>
+                        </span>
+                        <span className="text-xs font-mono text-slate-500 ml-2">
+                          {pl.trackIds.length}
+                        </span>
+                      </button>
+                    ))}
                 </div>
 
                 <form
@@ -314,7 +342,11 @@ export function TrackRow({
                     e.preventDefault();
                     if (!newPlName.trim()) return;
                     const pl = createPlaylist(newPlName);
-                    addTrackToPlaylist(pl.id, track);
+                    if (currentPlaylistId) {
+                      moveTrackBetweenFolders(currentPlaylistId, index, pl.id);
+                    } else {
+                      addTrackToPlaylist(pl.id, track);
+                    }
                     setNewPlName("");
                     setMenuOpen(false);
                   }}
@@ -324,14 +356,16 @@ export function TrackRow({
                     type="text"
                     value={newPlName}
                     onChange={(e) => setNewPlName(e.target.value)}
-                    placeholder="New playlist..."
+                    placeholder={
+                      currentPlaylistId ? "New folder & move..." : "New folder..."
+                    }
                     className="flex-1 min-w-0 bg-[#0b0d14] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                   />
                   <button
                     type="submit"
                     className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs cursor-pointer"
                   >
-                    Add
+                    {currentPlaylistId ? "Move" : "Add"}
                   </button>
                 </form>
 

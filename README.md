@@ -24,4 +24,9 @@ Open [http://localhost:3000](http://localhost:3000).
 
 1. Push this repository to GitHub (`https://github.com/Udayyy2003/PureBeat`).
 2. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
-3. Keep the default Next.js build settings (no environment variables required — optional `YOUTUBE_API_KEY` supported) and click **Deploy**.
+3. For Google Sign-In background YouTube search, add free Google Cloud OAuth credentials in `.env.local` (for local dev) and Vercel Environment Variables:
+   - `GOOGLE_CLIENT_ID`
+   - `GOOGLE_CLIENT_SECRET`
+   - `AUTH_SECRET` (optional random string)
+   - Authorized redirect URIs in Google Cloud Console: `http://localhost:3000/api/auth/google/callback` and `https://<your-vercel-domain>/api/auth/google/callback`
+4. Click **Deploy**.

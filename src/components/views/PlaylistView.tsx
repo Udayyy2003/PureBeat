@@ -127,7 +127,7 @@ export function PlaylistView({
         <div className="flex-1 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 uppercase tracking-wider">
             <ListOrdered className="w-3.5 h-3.5" />
-            {mode === "liked" ? "Collection" : "Ordered Playlist"}
+            {mode === "liked" ? "Collection" : "Ordered Folder"}
           </span>
 
           {editing && playlist ? (
@@ -209,10 +209,11 @@ export function PlaylistView({
                     setEditDesc(playlist.description || "");
                     setEditing(true);
                   }}
-                  title="Edit playlist"
-                  className="p-2.5 rounded-full bg-white/[0.06] hover:bg-white/15 text-slate-300 cursor-pointer"
+                  title="Rename folder"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/15 text-slate-200 text-xs font-semibold cursor-pointer"
                 >
-                  <Pencil className="w-4 h-4" />
+                  <Pencil className="w-3.5 h-3.5" />
+                  Rename
                 </button>
 
                 {playlists.length > 1 && (
@@ -222,7 +223,7 @@ export function PlaylistView({
                       deletePlaylist(playlist.id);
                       onNavigate("home");
                     }}
-                    title="Delete playlist"
+                    title="Delete folder"
                     className="p-2.5 rounded-full bg-white/[0.06] hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -294,8 +295,8 @@ export function PlaylistView({
         <div className="p-10 rounded-3xl bg-[#111420] border border-white/[0.07] text-center space-y-4">
           <p className="text-sm text-slate-400">
             {mode === "liked"
-              ? "Tap the heart icon on any song to save it here."
-              : "This playlist is empty. Add songs and arrange them in your exact order."}
+              ? "Tap the heart icon on any song to save it to a folder."
+              : "This folder is empty. Add songs and arrange them in your exact order."}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -324,6 +325,7 @@ export function PlaylistView({
               track={track}
               index={idx}
               totalCount={tracks.length}
+              currentPlaylistId={mode === "playlist" ? playlist?.id : undefined}
               onPlay={() => playTrackList(tracks, idx, title)}
               reorderable={mode === "playlist" && Boolean(playlist)}
               onMoveUp={
@@ -342,7 +344,7 @@ export function PlaylistView({
                   : () => toggleLike(track)
               }
               removeLabel={
-                mode === "playlist" ? "Remove from playlist" : "Unlike"
+                mode === "playlist" ? "Remove from folder" : "Unlike"
               }
               isDragTarget={overIdx === idx}
               draggableProps={
