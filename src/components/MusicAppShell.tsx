@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   Compass,
+  Download,
   FolderHeart,
   Home,
   LogIn,
@@ -19,6 +20,8 @@ import { YouTubeMiniPlayer } from "@/components/YouTubeMiniPlayer";
 import { AuthModal } from "@/components/AuthModal";
 import { ProfileModal } from "@/components/ProfileModal";
 import { generateUsernameAvatar } from "@/lib/avatar";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
+import { PwaInstallUi } from "@/components/PwaInstallUi";
 import SaveToFolderModal from "@/components/SaveToFolderModal";
 import CaptionsDrawer from "@/components/CaptionsDrawer";
 import NowPlayingModal from "@/components/NowPlayingModal";
@@ -42,6 +45,7 @@ function AppShellInner() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const pwa = usePwaInstall();
 
   const handleNavigate = (view: AppView, playlistId?: string) => {
     setActiveView(view);
@@ -77,6 +81,8 @@ function AppShellInner() {
           onNavigate={handleNavigate}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
+          canInstallApp={!pwa.isStandalone}
+          onInstallApp={pwa.triggerInstall}
         />
 
         <div className="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-[#131726]/65 to-[#0b0d14]">
@@ -97,37 +103,51 @@ function AppShellInner() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={authenticated && authUser ? openProfileModal : openAuthModal}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-slate-200 cursor-pointer"
-            >
-              {authenticated && authUser ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={
-                      authUser.picture && failedAvatarUrl !== authUser.picture
-                        ? authUser.picture
-                        : generateUsernameAvatar(authUser.username, authUser.name)
-                    }
-                    alt={authUser.name}
-                    onError={() =>
-                      setFailedAvatarUrl(authUser.picture || null)
-                    }
-                    className="w-5 h-5 rounded-full object-cover shrink-0"
-                  />
-                  <span className="max-w-[80px] truncate">
-                    {authUser.name.split(" ")[0]}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Log in</span>
-                </>
+            <div className="flex items-center gap-2 shrink-0">
+              {!pwa.isStandalone && (
+                <button
+                  type="button"
+                  onClick={pwa.triggerInstall}
+                  title="Install PureBeat App"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/30 text-xs font-semibold text-indigo-200 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-indigo-300" />
+                  <span>Install</span>
+                </button>
               )}
-            </button>
+
+              <button
+                type="button"
+                onClick={authenticated && authUser ? openProfileModal : openAuthModal}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-slate-200 cursor-pointer"
+              >
+                {authenticated && authUser ? (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={
+                        authUser.picture && failedAvatarUrl !== authUser.picture
+                          ? authUser.picture
+                          : generateUsernameAvatar(authUser.username, authUser.name)
+                      }
+                      alt={authUser.name}
+                      onError={() =>
+                        setFailedAvatarUrl(authUser.picture || null)
+                      }
+                      className="w-5 h-5 rounded-full object-cover shrink-0"
+                    />
+                    <span className="max-w-[70px] truncate">
+                      {authUser.name.split(" ")[0]}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Log in</span>
+                  </>
+                )}
+              </button>
+            </div>
           </header>
 
           {/* Main View Canvas */}
@@ -198,6 +218,16 @@ function AppShellInner() {
       <NowPlayingModal onOpenQueue={() => setQueueOpen(true)} />
       <SaveToFolderModal />
       <CaptionsDrawer />
+      <PwaInstallUi
+        isStandalone={pwa.isStandalone}
+        isIos={pwa.isIos}
+        hasNativePrompt={pwa.hasNativePrompt}
+        bannerOpen={pwa.bannerOpen}
+        guideOpen={pwa.guideOpen}
+        onDismissBanner={pwa.dismissBanner}
+        onCloseGuide={pwa.closeGuide}
+        onTriggerInstall={pwa.triggerInstall}
+      />
 
       {toasts.length > 0 && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none max-w-[90vw]">

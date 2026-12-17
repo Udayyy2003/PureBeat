@@ -18,6 +18,20 @@ export const metadata: Metadata = {
   title: "PureBeat — Ad-Free Personal Music",
   description:
     "Listen to your music library, full-length streams, and live radio in your exact playlist order — zero ads, zero subscriptions.",
+  applicationName: "PureBeat",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "PureBeat",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {

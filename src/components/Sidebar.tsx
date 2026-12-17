@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   Compass,
+  Download,
   Folder,
   FolderHeart,
   Heart,
@@ -23,6 +24,8 @@ interface SidebarProps {
   onNavigate: (view: AppView, playlistId?: string) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
 }
 
 export function Sidebar({
@@ -31,6 +34,8 @@ export function Sidebar({
   onNavigate,
   mobileOpen,
   onCloseMobile,
+  canInstallApp = false,
+  onInstallApp,
 }: SidebarProps) {
   const {
     playlists,
@@ -208,8 +213,31 @@ export function Sidebar({
         })}
       </div>
 
-      {/* Account Pill */}
-      <div className="p-3 border-t border-white/[0.07]">
+      {/* Install App Button & Account Pill */}
+      <div className="p-3 border-t border-white/[0.07] space-y-2">
+        {canInstallApp && onInstallApp && (
+          <button
+            type="button"
+            onClick={() => {
+              onInstallApp();
+              onCloseMobile();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-left transition-colors cursor-pointer"
+          >
+            <div className="w-7 h-7 rounded-full bg-indigo-500 text-white flex items-center justify-center shrink-0">
+              <Download className="w-3.5 h-3.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-white truncate">
+                Install App
+              </p>
+              <p className="text-[10px] text-indigo-200 truncate">
+                Save to phone or PC
+              </p>
+            </div>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {
