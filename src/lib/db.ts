@@ -39,6 +39,28 @@ const EMPTY_DB: LocalDbSchema = {
   libraries: {},
 };
 
+// --- Cloud Backends Config ---
+
+interface FirebaseConfig {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+}
+
+let cachedFirebaseToken: { token: string; expiresAt: number } | null = null;
+
+function getFirebaseConfig(): FirebaseConfig | null {
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim() || "";
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim() || "";
+  const rawKey = process.env.FIREBASE_PRIVATE_KEY?.trim() || "";
+  if (!projectId || !clientEmail || !rawKey) return null;
+
+  const privateKey = rawKey
+    .replace(/^["']|["']$/g, "")
+    .replace(/\\n/g, "\n");
+  return { projectId, clientEmail, privateKey };
+}
+
 function getUpstashConfig(): { url: string; token: string } | null {
   const url =
     process.env.KV_REST_API_URL?.trim() ||
@@ -52,8 +74,181 @@ function getUpstashConfig(): { url: string; token: string } | null {
   return null;
 }
 
+export function getDbBackendName(): "firebase" | "upstash" | "local" {
+  if (getFirebaseConfig()) return "firebase";
+  if (getUpstashConfig()) return "upstash";
+  return "local";
+}
+
+// --- Firebase Service Account OAuth + Firestore REST ---
+
+async function getFirebaseAccessToken(cfg: FirebaseConfig): Promise<string> {
+  if (cachedFirebaseToken && cachedFirebaseToken.expiresAt > Date.now() + 60_000) {
+    return cachedFirebaseToken.token;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(
+    JSON.stringify({ alg: "RS256", typ: "JWT" })
+  ).toString("base64url");
+  const claim = Buffer.from(
+    JSON.stringify({
+      iss: cfg.clientEmail,
+      scope: "https://www.googleapis.com/auth/datastore",
+      aud: "https://oauth2.googleapis.com/token",
+      exp: nowSec + 3600,
+      iat: nowSec,
+    })
+  ).toString("base64url");
+
+  const signer = crypto.createSign("RSA-SHA256");
+  signer.update(`${header}.${claim}`);
+  const signature = signer.sign(cfg.privateKey, "base64url");
+  const assertion = `${header}.${claim}.${signature}`;
+
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Firebase auth failed (${res.status}): ${errText.slice(0, 120)}`);
+  }
+
+  const json = (await res.json()) as {
+    access_token?: string;
+    expires_in?: number;
+  };
+  if (!json.access_token) {
+    throw new Error("Missing Firebase access token");
+  }
+
+  cachedFirebaseToken = {
+    token: json.access_token,
+    expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000,
+  };
+  return cachedFirebaseToken.token;
+}
+
+function safeFirestoreDocId(raw: string): string {
+  // Keep readable IDs when clean, otherwise encode cleanly
+  if (/^[a-zA-Z0-9_-]{3,80}$/.test(raw)) return raw;
+  return `k_${Buffer.from(raw, "utf8").toString("base64url")}`;
+}
+
+async function firestoreGet<T>(
+  cfg: FirebaseConfig,
+  collection: string,
+  docId: string
+): Promise<T | null> {
+  const token = await getFirebaseAccessToken(cfg);
+  const safeId = safeFirestoreDocId(docId);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    cfg.projectId
+  )}/databases/(default)/documents/${collection}/${encodeURIComponent(safeId)}`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) return null;
+
+  const doc = (await res.json()) as {
+    fields?: { payload?: { stringValue?: string } };
+  };
+  const payload = doc.fields?.payload?.stringValue;
+  if (!payload) return null;
+  try {
+    return JSON.parse(payload) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function firestoreSet(
+  cfg: FirebaseConfig,
+  collection: string,
+  docId: string,
+  value: unknown,
+  previewFields?: Record<string, string | number | boolean>
+): Promise<void> {
+  const token = await getFirebaseAccessToken(cfg);
+  const safeId = safeFirestoreDocId(docId);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    cfg.projectId
+  )}/databases/(default)/documents/${collection}/${encodeURIComponent(safeId)}`;
+
+  const fields: Record<string, unknown> = {
+    payload: { stringValue: JSON.stringify(value) },
+    updatedAt: { integerValue: String(Date.now()) },
+  };
+
+  if (previewFields) {
+    for (const [k, v] of Object.entries(previewFields)) {
+      if (typeof v === "string") fields[k] = { stringValue: v };
+      else if (typeof v === "number") fields[k] = { integerValue: String(Math.round(v)) };
+      else if (typeof v === "boolean") fields[k] = { booleanValue: v };
+    }
+  }
+
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ fields }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Firestore write failed (${res.status}): ${errText.slice(0, 140)}`);
+  }
+}
+
+// --- Upstash / Vercel KV REST ---
+
+async function kvGet<T>(cfg: { url: string; token: string }, key: string): Promise<T | null> {
+  const res = await fetch(`${cfg.url}/get/${encodeURIComponent(key)}`, {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { result?: string | null };
+  if (!json.result) return null;
+  try {
+    return JSON.parse(json.result) as T;
+  } catch {
+    return json.result as unknown as T;
+  }
+}
+
+async function kvSet(
+  cfg: { url: string; token: string },
+  key: string,
+  value: unknown
+): Promise<void> {
+  const encoded = typeof value === "string" ? value : JSON.stringify(value);
+  await fetch(`${cfg.url}/set/${encodeURIComponent(key)}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(encoded),
+  });
+}
+
+// --- Local JSON File Storage ---
+
 function getLocalDbFilePath(): string {
-  // Use project root locally; fallback to /tmp on read-only serverless containers
   if (process.env.VERCEL) {
     return "/tmp/.purebeat-db.json";
   }
@@ -84,37 +279,6 @@ function writeLocalDb(data: LocalDbSchema): void {
   const tmpFile = `${file}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf8");
   fs.renameSync(tmpFile, file);
-}
-
-async function kvGet<T>(key: string): Promise<T | null> {
-  const cfg = getUpstashConfig();
-  if (!cfg) return null;
-  const res = await fetch(`${cfg.url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${cfg.token}` },
-    cache: "no-store",
-  });
-  if (!res.ok) return null;
-  const json = (await res.json()) as { result?: string | null };
-  if (!json.result) return null;
-  try {
-    return JSON.parse(json.result) as T;
-  } catch {
-    return json.result as unknown as T;
-  }
-}
-
-async function kvSet(key: string, value: unknown): Promise<void> {
-  const cfg = getUpstashConfig();
-  if (!cfg) return;
-  const encoded = typeof value === "string" ? value : JSON.stringify(value);
-  await fetch(`${cfg.url}/set/${encodeURIComponent(key)}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(encoded),
-  });
 }
 
 // --- Password & PIN Scrypt Helpers ---
@@ -159,12 +323,56 @@ export function sanitizePublicUser(user: DbUser) {
   };
 }
 
+// --- Unified Storage Operations ---
+
+async function saveUserAndIndexes(user: DbUser): Promise<void> {
+  const fb = getFirebaseConfig();
+  if (fb) {
+    await Promise.all([
+      firestoreSet(fb, "pb_users", user.id, user, {
+        username: user.username,
+        email: user.email,
+        name: user.name,
+        googleLinked: Boolean(user.googleLinked),
+      }),
+      firestoreSet(fb, "pb_lookups", `email:${user.email}`, user.id, {
+        userId: user.id,
+      }),
+      firestoreSet(fb, "pb_lookups", `username:${user.username}`, user.id, {
+        userId: user.id,
+      }),
+    ]);
+    return;
+  }
+
+  const kv = getUpstashConfig();
+  if (kv) {
+    await Promise.all([
+      kvSet(kv, `pb:user:${user.id}`, user),
+      kvSet(kv, `pb:email:${user.email}`, user.id),
+      kvSet(kv, `pb:username:${user.username}`, user.id),
+    ]);
+    return;
+  }
+
+  const db = readLocalDb();
+  db.users[user.id] = user;
+  db.byEmail[user.email] = user.id;
+  db.byUsername[user.username] = user.id;
+  writeLocalDb(db);
+}
+
 // --- User CRUD ---
 
 export async function getUserById(userId: string): Promise<DbUser | null> {
   if (!userId) return null;
-  if (getUpstashConfig()) {
-    return kvGet<DbUser>(`pb:user:${userId}`);
+  const fb = getFirebaseConfig();
+  if (fb) {
+    return firestoreGet<DbUser>(fb, "pb_users", userId);
+  }
+  const kv = getUpstashConfig();
+  if (kv) {
+    return kvGet<DbUser>(kv, `pb:user:${userId}`);
   }
   const db = readLocalDb();
   return db.users[userId] ?? null;
@@ -176,18 +384,36 @@ export async function findUserByIdentifier(
   const clean = identifier.trim().toLowerCase();
   if (!clean) return null;
 
-  if (getUpstashConfig()) {
-    const byEmailId = await kvGet<string>(`pb:email:${clean}`);
+  const fb = getFirebaseConfig();
+  if (fb) {
+    const byEmailId = await firestoreGet<string>(fb, "pb_lookups", `email:${clean}`);
     if (byEmailId) {
       const user = await getUserById(byEmailId);
       if (user) return user;
     }
     const cleanUser = normalizeUsername(clean);
     if (cleanUser) {
-      const byUsernameId = await kvGet<string>(`pb:username:${cleanUser}`);
-      if (byUsernameId) {
-        return getUserById(byUsernameId);
-      }
+      const byUsernameId = await firestoreGet<string>(
+        fb,
+        "pb_lookups",
+        `username:${cleanUser}`
+      );
+      if (byUsernameId) return getUserById(byUsernameId);
+    }
+    return null;
+  }
+
+  const kv = getUpstashConfig();
+  if (kv) {
+    const byEmailId = await kvGet<string>(kv, `pb:email:${clean}`);
+    if (byEmailId) {
+      const user = await getUserById(byEmailId);
+      if (user) return user;
+    }
+    const cleanUser = normalizeUsername(clean);
+    if (cleanUser) {
+      const byUsernameId = await kvGet<string>(kv, `pb:username:${cleanUser}`);
+      if (byUsernameId) return getUserById(byUsernameId);
     }
     return null;
   }
@@ -253,20 +479,7 @@ export async function createLocalUser(input: {
     updatedAt: now,
   };
 
-  if (getUpstashConfig()) {
-    await Promise.all([
-      kvSet(`pb:user:${user.id}`, user),
-      kvSet(`pb:email:${cleanEmail}`, user.id),
-      kvSet(`pb:username:${cleanUsername}`, user.id),
-    ]);
-    return { user };
-  }
-
-  const db = readLocalDb();
-  db.users[user.id] = user;
-  db.byEmail[cleanEmail] = user.id;
-  db.byUsername[cleanUsername] = user.id;
-  writeLocalDb(db);
+  await saveUserAndIndexes(user);
   return { user };
 }
 
@@ -283,7 +496,6 @@ export async function upsertGoogleUser(input: {
     const updated: DbUser = {
       ...existing,
       googleLinked: true,
-      // Keep user's custom photo / edited display name if they set one
       name: existing.name || input.name.trim() || existing.username,
       picture: existing.customPhoto
         ? existing.picture
@@ -291,18 +503,14 @@ export async function upsertGoogleUser(input: {
       updatedAt: now,
     };
 
-    if (getUpstashConfig()) {
-      await kvSet(`pb:user:${updated.id}`, updated);
-      return updated;
-    }
-    const db = readLocalDb();
-    db.users[updated.id] = updated;
-    writeLocalDb(db);
+    await saveUserAndIndexes(updated);
     return updated;
   }
 
-  const emailPrefix = normalizeUsername(cleanEmail.split("@")[0] || "user") || "user";
-  let candidateUsername = emailPrefix.length >= 3 ? emailPrefix : `${emailPrefix}pb`;
+  const emailPrefix =
+    normalizeUsername(cleanEmail.split("@")[0] || "user") || "user";
+  let candidateUsername =
+    emailPrefix.length >= 3 ? emailPrefix : `${emailPrefix}pb`;
   if (await findUserByIdentifier(candidateUsername)) {
     candidateUsername = `${candidateUsername}${Math.floor(100 + Math.random() * 899)}`;
   }
@@ -322,20 +530,7 @@ export async function upsertGoogleUser(input: {
     updatedAt: now,
   };
 
-  if (getUpstashConfig()) {
-    await Promise.all([
-      kvSet(`pb:user:${user.id}`, user),
-      kvSet(`pb:email:${cleanEmail}`, user.id),
-      kvSet(`pb:username:${candidateUsername}`, user.id),
-    ]);
-    return user;
-  }
-
-  const db = readLocalDb();
-  db.users[user.id] = user;
-  db.byEmail[cleanEmail] = user.id;
-  db.byUsername[candidateUsername] = user.id;
-  writeLocalDb(db);
+  await saveUserAndIndexes(user);
   return user;
 }
 
@@ -345,19 +540,12 @@ export async function updateUserRecord(
 ): Promise<DbUser | null> {
   const existing = await getUserById(userId);
   if (!existing) return null;
-  const updated = {
+  const updated: DbUser = {
     ...updater(existing),
     updatedAt: Date.now(),
   };
 
-  if (getUpstashConfig()) {
-    await kvSet(`pb:user:${userId}`, updated);
-    return updated;
-  }
-
-  const db = readLocalDb();
-  db.users[userId] = updated;
-  writeLocalDb(db);
+  await saveUserAndIndexes(updated);
   return updated;
 }
 
@@ -365,8 +553,13 @@ export async function updateUserRecord(
 
 export async function getUserLibrary(userId: string): Promise<DbLibrary | null> {
   if (!userId) return null;
-  if (getUpstashConfig()) {
-    return kvGet<DbLibrary>(`pb:lib:${userId}`);
+  const fb = getFirebaseConfig();
+  if (fb) {
+    return firestoreGet<DbLibrary>(fb, "pb_libraries", userId);
+  }
+  const kv = getUpstashConfig();
+  if (kv) {
+    return kvGet<DbLibrary>(kv, `pb:lib:${userId}`);
   }
   const db = readLocalDb();
   return db.libraries[userId] ?? null;
@@ -381,8 +574,18 @@ export async function saveUserLibrary(
     updatedAt: Date.now(),
   };
 
-  if (getUpstashConfig()) {
-    await kvSet(`pb:lib:${userId}`, payload);
+  const fb = getFirebaseConfig();
+  if (fb) {
+    await firestoreSet(fb, "pb_libraries", userId, payload, {
+      playlistCount: Array.isArray(payload.playlists) ? payload.playlists.length : 0,
+      likedCount: Array.isArray(payload.likedIds) ? payload.likedIds.length : 0,
+    });
+    return payload;
+  }
+
+  const kv = getUpstashConfig();
+  if (kv) {
+    await kvSet(kv, `pb:lib:${userId}`, payload);
     return payload;
   }
 

@@ -5,6 +5,7 @@ import {
   getValidSession,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth";
+import { getDbBackendName } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
   const { configured } = getGoogleOAuthEnv();
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.json({
     configured,
+    dbBackend: getDbBackendName(),
     authenticated: Boolean(session && publicUser),
     user: publicUser ?? null,
     redirectUri: `${origin}/api/auth/google/callback`,
